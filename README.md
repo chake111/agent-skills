@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [boss-daily-apply](skills/boss-daily-apply/SKILL.md) | 在 BOSS直聘 上按天批量投递对口的实习岗 | `skills/boss-daily-apply/` |
 | [oss-contribution](skills/oss-contribution/SKILL.md) | 从筛项目到开 PR，推进一次完整的开源贡献 | `skills/oss-contribution/` |
+| [pr-explainer](skills/pr-explainer/SKILL.md) | 拆解 PR 改动、引导大 PR 审阅分诊与单点安全边界核查 | `skills/pr-explainer/` |
 | [resume-competitiveness](skills/resume-competitiveness/SKILL.md) | 围绕具体求职目标诊断简历竞争力 | `skills/resume-competitiveness/` |
 | [video-subtitle](skills/video-subtitle/SKILL.md) | 提取视频字幕 | `skills/video-subtitle/` |
 
@@ -48,6 +49,9 @@ skills/
 │   ├── SKILL.md
 │   ├── references/       # 筛查、调研、设计、实现、审查、提交、PR 文案
 │   └── assets/
+├── pr-explainer/
+│   ├── SKILL.md
+│   └── references/       # 讲解、分诊、核查与追问参考样例
 ├── resume-competitiveness/
 │   ├── SKILL.md
 │   └── agents/
