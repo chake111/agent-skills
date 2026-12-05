@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,14 +20,31 @@ import xml.etree.ElementTree as ET
 
 YTDLP = os.environ.get("YTDLP", "yt-dlp")
 SUBTITLE_EXTS = {".json3", ".vtt", ".srt", ".ttml", ".dfxp", ".srv3", ".xml"}
+SRT_TARGET_MAX_S = 5.0
+SRT_TARGET_MAX_CHARS = 40
 
 
 class ToolError(Exception):
     code = "tool_error"
+    next_step: str | None = None
 
 
 class NoSubtitles(ToolError):
     code = "no_subtitles"
+    next_step = "audio"
+
+
+class LanguageMismatch(ToolError):
+    code = "language_mismatch"
+
+
+class SubtitlesAvailable(ToolError):
+    code = "subtitles_available"
+    next_step = "fetch"
+
+
+class InvalidTimeline(ToolError):
+    code = "invalid_timeline"
 
 
 def normalize_url(raw: str) -> str:
@@ -54,6 +72,8 @@ def detect_platform(url: str) -> str:
 
 
 def format_clock(seconds: float, srt: bool = False) -> str:
+    if not math.isfinite(seconds):
+        raise ValueError(f"时间值必须是有限数字，收到 {seconds!r}")
     total_ms = max(0, int(round(seconds * 1000)))
     hours, rem = divmod(total_ms, 3_600_000)
     minutes, rem = divmod(rem, 60_000)
@@ -85,17 +105,27 @@ def clean_text(value: str) -> str:
 
 def normalize_segments(raw_segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
-    for item in raw_segments:
+    for index, item in enumerate(raw_segments, 1):
         try:
-            start = float(item["start"])
-            end = float(item["end"])
+            raw_start = item["start"]
+            raw_end = item["end"]
+            start = float(raw_start)
+            end = float(raw_end)
         except (KeyError, TypeError, ValueError):
             continue
-        text = clean_text(str(item.get("text") or ""))
-        if not text or start < 0:
-            continue
+        if not math.isfinite(start):
+            raise InvalidTimeline(f"第 {index} 个字幕片段的 start 必须是有限数字，收到 {raw_start!r}")
+        if not math.isfinite(end):
+            raise InvalidTimeline(f"第 {index} 个字幕片段的 end 必须是有限数字，收到 {raw_end!r}")
+        if start < 0:
+            raise InvalidTimeline(f"第 {index} 个字幕片段的 start 不能小于 0，收到 {raw_start!r}")
         if end <= start:
-            end = start + 2.0
+            raise InvalidTimeline(
+                f"第 {index} 个字幕片段的 end 必须大于 start，收到 start={raw_start!r}, end={raw_end!r}"
+            )
+        text = clean_text(str(item.get("text") or ""))
+        if not text:
+            continue
         result.append({"start": round(start, 3), "end": round(end, 3), "text": text})
     return result
 
@@ -221,6 +251,7 @@ def make_document(meta: dict[str, Any], source: str, language: str, segments: li
         "version": 1,
         "video": meta,
         "source": source,
+        "review_status": "unreviewed",
         "language": language,
         "segments": normalize_segments(segments),
     }
@@ -272,7 +303,9 @@ def choose_languages(info: dict[str, Any], requested: str | None) -> tuple[list[
         selected_manual = filter_languages(manual, requested)
         selected_auto = filter_languages(automatic, requested)
         if not selected_manual and not selected_auto:
-            raise NoSubtitles(f"没有匹配语言 {requested} 的字幕轨")
+            if manual or automatic:
+                raise LanguageMismatch(f"有字幕轨，但没有匹配语言 {requested} 的字幕；请改用已有语言")
+            raise NoSubtitles("没有人工字幕或自动字幕轨；下一步应提取音轨并转写")
         return selected_manual, selected_auto
     if manual:
         return manual, []
@@ -309,38 +342,210 @@ def plain_text(segments: list[dict[str, Any]]) -> str:
     return "\n\n".join(paragraphs) + ("\n" if paragraphs else "")
 
 
-def write_outputs(document: dict[str, Any], output_dir: Path) -> dict[str, str]:
-    if not document.get("segments"):
-        raise ToolError("字幕轨存在，但解析后没有有效文本片段")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    stem = safe_stem(document)
-    paths = {
-        "json": output_dir / f"{stem}.segments.json",
-        "txt": output_dir / f"{stem}.txt",
-        "srt": output_dir / f"{stem}.srt",
-        "md": output_dir / f"{stem}.md",
+def _break_positions(text: str, punctuation: set[str]) -> list[int]:
+    positions: list[int] = []
+    closers = "\"'”’）)]}》〉」』"
+    for index, char in enumerate(text[:-1], 1):
+        if char not in punctuation:
+            continue
+        end = index
+        while end < len(text) and text[end] in closers:
+            end += 1
+        if end < len(text):
+            positions.append(end)
+    return positions
+
+
+def _space_break_positions(text: str) -> list[int]:
+    positions: list[int] = []
+    index = 0
+    while index < len(text) - 1:
+        if not text[index].isspace():
+            index += 1
+            continue
+        end = index + 1
+        while end < len(text) and text[end].isspace():
+            end += 1
+        if end < len(text):
+            positions.append(end)
+        index = end
+    return positions
+
+
+def _choose_split_position(text: str) -> int:
+    """Choose a readable breakpoint while keeping both sides nontrivial."""
+    midpoint = len(text) / 2
+    fallback: list[int] = []
+    groups = [
+        _break_positions(text, set("。！？!?")),
+        _break_positions(text, set("；;，,、：:")),
+        _space_break_positions(text),
+    ]
+    for positions in groups:
+        balanced = [pos for pos in positions if len(text) * 0.2 <= pos <= len(text) * 0.8]
+        if balanced:
+            return min(balanced, key=lambda pos: abs(pos - midpoint))
+        fallback.extend(positions)
+    if fallback:
+        return min(fallback, key=lambda pos: abs(pos - midpoint))
+    return max(1, min(len(text) - 1, int(round(midpoint))))
+
+
+def resplit_segments(
+    segments: list[dict[str, Any]],
+    max_duration: float = SRT_TARGET_MAX_S,
+    max_chars: int = SRT_TARGET_MAX_CHARS,
+) -> list[dict[str, Any]]:
+    """Build a readable SRT view without altering the source segments or text."""
+    if max_duration <= 0 or max_chars <= 0:
+        raise ToolError("SRT 重切的时长和字数上限必须大于零")
+    result: list[dict[str, Any]] = []
+
+    def append_piece(text: str, start: float, end: float) -> None:
+        duration = end - start
+        if not text:
+            return
+        if (duration <= max_duration and len(text) <= max_chars) or len(text) == 1:
+            result.append({"start": round(start, 3), "end": round(end, 3), "text": text})
+            return
+        split_at = _choose_split_position(text)
+        middle = start + duration * split_at / len(text)
+        append_piece(text[:split_at], start, middle)
+        append_piece(text[split_at:], middle, end)
+
+    for segment in segments:
+        append_piece(segment["text"], float(segment["start"]), float(segment["end"]))
+    return result
+
+
+def srt_quality(
+    source_segments: list[dict[str, Any]],
+    display_segments: list[dict[str, Any]],
+    max_duration: float = SRT_TARGET_MAX_S,
+    max_chars: int = SRT_TARGET_MAX_CHARS,
+) -> dict[str, Any]:
+    durations = [segment["end"] - segment["start"] for segment in display_segments]
+    over_duration = sum(duration > max_duration + 0.001 for duration in durations)
+    over_characters = sum(len(segment["text"]) > max_chars for segment in display_segments)
+    overlaps = sum(
+        current["start"] < previous["end"] - 0.001
+        for previous, current in zip(display_segments, display_segments[1:])
+    )
+    nonpositive = sum(duration <= 0 for duration in durations)
+    text_preserved = "".join(segment["text"] for segment in source_segments) == "".join(
+        segment["text"] for segment in display_segments
+    )
+    split_applied = display_segments != source_segments
+    return {
+        "source_segments": len(source_segments),
+        "srt_segments": len(display_segments),
+        "max_duration_s": round(max(durations, default=0.0), 3),
+        "max_text_chars": max((len(segment["text"]) for segment in display_segments), default=0),
+        "over_duration": over_duration,
+        "over_characters": over_characters,
+        "overlaps": overlaps,
+        "nonpositive": nonpositive,
+        "text_preserved": text_preserved,
+        "split_applied": split_applied,
+        "timing": "estimated_within_source_segments" if split_applied else "original",
+        "target": {"max_seconds": max_duration, "max_chars": max_chars},
+        "needs_review": bool(over_duration or over_characters or overlaps or nonpositive or not text_preserved),
     }
-    paths["json"].write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    paths["txt"].write_text(plain_text(document["segments"]), encoding="utf-8")
+
+
+def output_quality(document: dict[str, Any]) -> dict[str, Any]:
+    return srt_quality(document["segments"], resplit_segments(document["segments"]))
+
+
+def source_label(source: str) -> str:
+    labels = {
+        "innertube-manual": "人工字幕（Innertube）",
+        "innertube-automatic": "自动字幕（Innertube）",
+        "yt-dlp-manual": "人工字幕（yt-dlp）",
+        "yt-dlp-automatic": "自动字幕（yt-dlp）",
+        "asr": "ASR 机器转写",
+    }
+    return labels.get(source, source or "未知")
+
+
+def review_label(document: dict[str, Any]) -> str:
+    status = document.get("review_status") or "unreviewed"
+    if status == "unreviewed":
+        return "未逐句校对"
+    return str(status)
+
+
+def write_outputs(document: dict[str, Any], output_dir: Path) -> dict[str, str]:
+    document = {**document, "segments": normalize_segments(document.get("segments") or [])}
+    if not document["segments"]:
+        raise ToolError("字幕轨存在，但解析后没有有效文本片段")
+
+    srt_segments = resplit_segments(document["segments"])
+    quality = srt_quality(document["segments"], srt_segments)
     srt_blocks = []
     md_lines = [
         f"# {document['video'].get('title') or '视频文字稿'}",
         "",
         f"- 平台：{document['video'].get('platform') or 'generic'}",
         f"- 作者：{document['video'].get('uploader') or '未知'}",
-        f"- 来源：{document['source']}",
+        f"- 字幕类型：{source_label(document['source'])}",
+        f"- 校对状态：{review_label(document)}",
         f"- 语言：{document.get('language') or '未知'}",
         f"- 原始链接：{document['video'].get('url') or ''}",
+        f"- SRT 时间轴：{'可读性重切，段内时间为估算；原始片段见 JSON/TXT/MD' if quality['split_applied'] else '沿用原始片段'}",
         "",
     ]
-    for number, segment in enumerate(document["segments"], 1):
+    for number, segment in enumerate(srt_segments, 1):
         srt_blocks.append(
             f"{number}\n{format_clock(segment['start'], True)} --> {format_clock(segment['end'], True)}\n{segment['text']}"
         )
+    for segment in document["segments"]:
         md_lines.append(f"[{format_clock(segment['start'])}] {segment['text']}")
         md_lines.append("")
-    paths["srt"].write_text("\n\n".join(srt_blocks) + "\n", encoding="utf-8")
-    paths["md"].write_text("\n".join(md_lines), encoding="utf-8")
+    contents = {
+        "json": json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+        "txt": plain_text(document["segments"]),
+        "srt": "\n\n".join(srt_blocks) + "\n",
+        "md": "\n".join(md_lines),
+    }
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    base_stem = safe_stem(document)
+    serial = 1
+    created: list[Path] = []
+    while True:
+        suffix = "" if serial == 1 else f"-{serial}"
+        stem = base_stem + suffix
+        paths = {
+            "json": output_dir / f"{stem}.segments.json",
+            "txt": output_dir / f"{stem}.txt",
+            "srt": output_dir / f"{stem}.srt",
+            "md": output_dir / f"{stem}.md",
+        }
+        created = []
+        try:
+            for path in paths.values():
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+                created.append(path)
+                os.close(descriptor)
+        except FileExistsError:
+            for path in created:
+                path.unlink(missing_ok=True)
+            serial += 1
+            continue
+        except BaseException:
+            for path in created:
+                path.unlink(missing_ok=True)
+            raise
+        break
+
+    try:
+        for key, path in paths.items():
+            path.write_text(contents[key], encoding="utf-8")
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
     return {key: str(path.resolve()) for key, path in paths.items()}
 
 
@@ -402,7 +607,7 @@ def fetch_youtube_innertube(url: str, language: str | None) -> dict[str, Any]:
             base = language.lower().split("-")[0]
             candidates = [track for track in tracks if track.get("languageCode", "").lower().split("-")[0] == base]
         if not candidates:
-            raise NoSubtitles(f"YouTube 没有匹配语言 {language} 的字幕轨")
+            raise LanguageMismatch(f"YouTube 有字幕轨，但没有匹配语言 {language} 的字幕；请改用已有语言")
     else:
         manual = [track for track in tracks if track.get("kind") != "asr"]
         candidates = manual or tracks
@@ -486,13 +691,22 @@ def cmd_fetch(args: argparse.Namespace) -> dict[str, Any]:
     platform = detect_platform(url)
     warnings: list[str] = []
     document: dict[str, Any] | None = None
+    language_mismatch: LanguageMismatch | None = None
     if platform == "youtube" and not args.no_innertube:
         try:
             document = fetch_youtube_innertube(url, args.lang)
+        except LanguageMismatch as exc:
+            language_mismatch = exc
+            warnings.append(f"YouTube Innertube 未取到字幕，已回退 yt-dlp：{exc}")
         except (ToolError, OSError, ValueError, json.JSONDecodeError) as exc:
             warnings.append(f"YouTube Innertube 未取到字幕，已回退 yt-dlp：{exc}")
     if document is None:
-        document = fetch_ytdlp_subtitles(url, output_dir, args.lang, args.browser)
+        try:
+            document = fetch_ytdlp_subtitles(url, output_dir, args.lang, args.browser)
+        except NoSubtitles:
+            if language_mismatch is not None:
+                raise language_mismatch
+            raise
     paths = write_outputs(document, output_dir)
     return {
         "ok": True,
@@ -501,12 +715,18 @@ def cmd_fetch(args: argparse.Namespace) -> dict[str, Any]:
         "language": document["language"],
         "segments": len(document["segments"]),
         "paths": paths,
+        "srt_quality": output_quality(document),
         "warnings": warnings,
     }
 
 
 def cmd_audio(args: argparse.Namespace) -> dict[str, Any]:
     url = normalize_url(args.url)
+    info = run_ytdlp_info(url, args.browser)
+    manual, automatic = subtitle_languages(info)
+    if manual or automatic:
+        languages = ", ".join(manual + automatic)
+        raise SubtitlesAvailable(f"检测到人工或自动字幕轨（{languages}），应先使用 fetch 获取字幕")
     output_dir = Path(args.output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     command = ytdlp_args(args.browser) + [
@@ -551,7 +771,13 @@ def cmd_normalize(args: argparse.Namespace) -> dict[str, Any]:
     }
     document = make_document(meta, args.source, args.lang or "", segments)
     paths = write_outputs(document, Path(args.output_dir).expanduser().resolve())
-    return {"ok": True, "source": args.source, "segments": len(segments), "paths": paths}
+    return {
+        "ok": True,
+        "source": args.source,
+        "segments": len(segments),
+        "paths": paths,
+        "srt_quality": output_quality(document),
+    }
 
 
 def cmd_export(args: argparse.Namespace) -> dict[str, Any]:
@@ -561,7 +787,12 @@ def cmd_export(args: argparse.Namespace) -> dict[str, Any]:
         raise ToolError("输入不是统一 segment JSON")
     document["segments"] = normalize_segments(document["segments"])
     paths = write_outputs(document, Path(args.output_dir).expanduser().resolve())
-    return {"ok": True, "segments": len(document["segments"]), "paths": paths}
+    return {
+        "ok": True,
+        "segments": len(document["segments"]),
+        "paths": paths,
+        "srt_quality": output_quality(document),
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -613,10 +844,13 @@ def main() -> int:
         result = args.handler(args)
         print(json.dumps(result, ensure_ascii=False))
         return 0
-    except NoSubtitles as exc:
-        print(json.dumps({"ok": False, "error_code": exc.code, "error": str(exc), "next": "audio"}, ensure_ascii=False))
-        return 2
-    except (ToolError, OSError, ValueError, ET.ParseError, json.JSONDecodeError) as exc:
+    except ToolError as exc:
+        result = {"ok": False, "error_code": exc.code, "error": str(exc)}
+        if exc.next_step:
+            result["next"] = exc.next_step
+        print(json.dumps(result, ensure_ascii=False))
+        return 2 if isinstance(exc, NoSubtitles) else 1
+    except (OSError, ValueError, ET.ParseError, json.JSONDecodeError) as exc:
         print(json.dumps({"ok": False, "error_code": "tool_error", "error": str(exc)}, ensure_ascii=False))
         return 1
 
