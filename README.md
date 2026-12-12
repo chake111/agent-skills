@@ -9,7 +9,7 @@
 | [boss-daily-apply](skills/boss-daily-apply/SKILL.md) | 在 BOSS直聘 上按天批量投递对口的实习岗 | `skills/boss-daily-apply/` |
 | [oss-contribution](skills/oss-contribution/SKILL.md) | 从筛项目到开 PR，推进一次完整的开源贡献 | `skills/oss-contribution/` |
 | [pr-explainer](skills/pr-explainer/SKILL.md) | 拆解 PR 改动、引导大 PR 审阅分诊与单点安全边界核查 | `skills/pr-explainer/` |
-| [reality-check](skills/reality-check/SKILL.md) | 用现实证据和反例检验观点、决策、计划与作品，标明实测范围，也可逐题模拟答辩 | `skills/reality-check/` |
+| [reality-check](skills/reality-check/SKILL.md) | 先查问题是否值得解决，再用证据和反例检验方案、观点与作品，也可逐题模拟答辩 | `skills/reality-check/` |
 | [resume-competitiveness](skills/resume-competitiveness/SKILL.md) | 围绕具体求职目标诊断简历竞争力 | `skills/resume-competitiveness/` |
 | [video-subtitle](skills/video-subtitle/SKILL.md) | 提取视频字幕 | `skills/video-subtitle/` |
 
