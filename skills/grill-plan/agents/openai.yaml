@@ -1,0 +1,4 @@
+interface:
+  display_name: "拷打计划"
+  short_description: "用真实场景追问方案假设，核对证据，给出最小修正与验收用例"
+  default_prompt: "用 $grill-plan 拷打这份计划。请从用户、业务和交付三个角度连续追问，优先给出最可能让方案失效的反例和验证办法。"

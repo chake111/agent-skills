@@ -7,6 +7,7 @@
 | Skill | 用途 | 路径 |
 | --- | --- | --- |
 | [boss-daily-apply](skills/boss-daily-apply/SKILL.md) | 在 BOSS直聘 上按天批量投递对口的实习岗 | `skills/boss-daily-apply/` |
+| [grill-plan](skills/grill-plan/SKILL.md) | 从当事人视角连续追问计划，用反例找出规则冲突，给出修正和验收用例 | `skills/grill-plan/` |
 | [oss-contribution](skills/oss-contribution/SKILL.md) | 从筛项目到开 PR，推进一次完整的开源贡献 | `skills/oss-contribution/` |
 | [pr-explainer](skills/pr-explainer/SKILL.md) | 拆解 PR 改动、引导大 PR 审阅分诊与单点安全边界核查 | `skills/pr-explainer/` |
 | [resume-competitiveness](skills/resume-competitiveness/SKILL.md) | 围绕具体求职目标诊断简历竞争力 | `skills/resume-competitiveness/` |
@@ -45,6 +46,10 @@ skills/
 │   ├── scripts/          # 投递、探供给、渲染简历图
 │   ├── references/       # 判定标准、踩坑手册、逐岗位定制
 │   └── config/           # 黑名单、招呼语、档案模板
+├── grill-plan/
+│   ├── SKILL.md
+│   ├── agents/
+│   └── references/       # 连续追问、跨角色审查与反例复验示例
 ├── oss-contribution/
 │   ├── SKILL.md
 │   ├── references/       # 筛查、调研、设计、实现、审查、提交、PR 文案
