@@ -1,0 +1,4 @@
+interface:
+  display_name: "拷打万物"
+  short_description: "用反例检验观点、决策和作品，也可围绕材料逐题模拟答辩"
+  default_prompt: "用 $grill-everything 拷打当前对象。先挑最可能改变结论的问题，查证反例，也检验你的修正。若我要亲自作答，每次只问一题，等我回答。"
