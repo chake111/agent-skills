@@ -1,12 +1,12 @@
 ---
-name: grill-everything
+name: reality-check
 description: >-
   用现实证据和反例检验观点、数据、决策、计划、设计、代码、作品或个人理解。用于“经得起现实考验吗”“拷打这份计划”“拷打我”“像刚才那样追问”“从用户角度挑刺”“检查过度设计”“grill me”“grill this plan”或“stress-test this proposal”。普通问答和润色沿用原任务。
 metadata:
   version: "4.0.0"
 ---
 
-# 拷打万物
+# 现实检验
 
 **明天把它交给真实用户，哪里最可能出问题？** 选最能改变结论的一点，先写下什么观察会让自己改口，再去找。对自己的修正同样严格。
 

@@ -1,4 +1,0 @@
-interface:
-  display_name: "拷打万物"
-  short_description: "用现实证据挑战判断，主动查证反例，复验修正并说明适用边界"
-  default_prompt: "用 $grill-everything 找出最可能出错的地方，查反证，能安全实测就测，标明证据等级。若我要作答，每次只问一题。"
