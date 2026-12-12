@@ -7,7 +7,7 @@
 | Skill | 用途 | 路径 |
 | --- | --- | --- |
 | [boss-daily-apply](skills/boss-daily-apply/SKILL.md) | 在 BOSS直聘 上按天批量投递对口的实习岗 | `skills/boss-daily-apply/` |
-| [grill-plan](skills/grill-plan/SKILL.md) | 从当事人视角连续追问计划，用反例找出规则冲突，给出修正和验收用例 | `skills/grill-plan/` |
+| [grill-plan](skills/grill-plan/SKILL.md) | 追问新增功能是否必要，用反例检验修正，指出哪些步骤可删、哪些问题仍阻碍交付 | `skills/grill-plan/` |
 | [oss-contribution](skills/oss-contribution/SKILL.md) | 从筛项目到开 PR，推进一次完整的开源贡献 | `skills/oss-contribution/` |
 | [pr-explainer](skills/pr-explainer/SKILL.md) | 拆解 PR 改动、引导大 PR 审阅分诊与单点安全边界核查 | `skills/pr-explainer/` |
 | [resume-competitiveness](skills/resume-competitiveness/SKILL.md) | 围绕具体求职目标诊断简历竞争力 | `skills/resume-competitiveness/` |
