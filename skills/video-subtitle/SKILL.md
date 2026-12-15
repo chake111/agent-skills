@@ -1,12 +1,14 @@
 ---
 name: video-subtitle
-description: 通用视频字幕提取、转写与核实，覆盖 YouTube、B站、抖音、小红书及其他 yt-dlp 支持的网站。先探测并优先获取人工或自动字幕，明确无字幕时仅提取音轨并用 AudioTranscribe 或 Whisper 兜底；保留原始稿，修订留痕，导出 TXT、SRT、MD、segments.json，并验收 SRT 可读性与核实覆盖率。用户给视频链接并要求字幕、文字稿、逐字稿、转录、核实字幕或总结视频内容时使用。只读公开内容，不下载完整视频，不绕过登录、付费或地区限制。
+description: 通用视频字幕提取、转写与核实，覆盖 YouTube、B站、抖音、小红书及其他 yt-dlp 支持的网站。先探测并优先获取人工或自动字幕，明确无字幕时仅提取音轨并用 AudioTranscribe 或 Whisper 兜底；无字幕轨时可用画面烧录字幕做局部取证。保留原始稿，修订留痕，导出 TXT、SRT、MD、segments.json，并验收 SRT 可读性与核实覆盖率。用户给视频链接并要求字幕、文字稿、逐字稿、转录、核实字幕或总结视频内容时使用。只读公开内容，不下载完整视频，不绕过登录、付费或地区限制。
 agent_created: true
 ---
 
 # 通用视频字幕提取
 
-规范入口是 `scripts/video_subtitle.py`；B站旧脚本已迁移到 `scripts/bilibili-legacy.sh`（已弃用），`scripts/bili.sh` 只作为转发兼容入口。脚本只依赖 Python 标准库与 yt-dlp，YouTube 直连使用 Innertube，不要求安装 Node.js 包。
+规范入口是 `scripts/video_subtitle.py`；B站旧脚本已迁移到 `scripts/bilibili-legacy.sh`（已弃用），`scripts/bili.sh` 只作为转发兼容入口。脚本只依赖 Python 标准库与 yt-dlp，YouTube 直连使用 Innertube，不要求安装 Node.js 包。烧录字幕取证另可用 `scripts/subtitle_tiles.py`（除 yt-dlp 外还需 ffmpeg / ffprobe），用法见「烧录字幕取证法」。
+
+**按需加载**：调用脚本前读 `references/api.md` 核对参数与返回字段；开始核实时读 `references/cases.md` 取历史教训。不确定参数时优先运行 `<脚本> <子命令> --help`，以实现为准。只做转写、不做核实时不必读 `cases.md`。
 
 核心原则：**机器输出是待核实的数据，不是待润色的草稿。先保真，再核实；原始稿不覆写，修订必须有证据、有记录。**
 
@@ -14,10 +16,10 @@ agent_created: true
 
 1. **先定验收标准**：确认用户只要转写，还是还要求画面/原音核实；同时确认输出格式、SRT 可读性、核实范围和访问边界。不能把“文件已导出”当成“字幕可用”。
 2. **先盘点工具**：优先使用现有 Python、yt-dlp、ffmpeg、抽帧和读图能力。OCR 不是核实的前置条件；额外安装或绕行设置 10 分钟时间盒，超时回退到已可用方案并报告限制。
-3. **探测路由**：用 `probe` 获取标题、作者、时长、人工字幕和自动字幕，先确认抓到正确视频。保留探测结论；解析失败、登录限制与明确无字幕必须分开报告。
+3. **探测路由**：用 `probe` 获取标题、作者、时长、人工字幕和自动字幕，先确认抓到正确视频。保留探测结论；解析失败、登录限制与明确无字幕必须分开报告。探测为无字幕轨时，先看一眼画面有没有**烧录字幕**——口播、教程、知识类视频大量存在这种情况，它是最省成本的核实源，见「烧录字幕取证法」。
 4. **获取内容**：有字幕轨用 `fetch`；只有明确无字幕轨才用 `audio` 仅提取音轨并转写。把结果归一化为相同 segment 模型。
 5. **保存原始版本**：首次归一化结果是原始证据，只读保留。不得凭语感、上下文或“听起来更合理”直接替换人名、专名、数字或其他原文。
-6. **生成可读 SRT**：导出时按标点和语义边界重切超长、超长字数片段，目标每条约 2–5 秒、最多约 40 个字符；原始 JSON/TXT/MD 片段不变。检查最长时长、最大字数、文本完整性和时间重叠。段内重切时间属于估算，不得冒充词级对齐。
+6. **生成可读 SRT**：导出时按标点和语义边界重切超长片段，**只有上限（5 秒 / 40 字），没有下限，短片段不合并**；原始 JSON/TXT/MD 片段不变。检查 `over_duration`、`over_characters`、文本完整性和时间重叠。段内重切时间属于估算，不得冒充词级对齐。
 7. **需要核实时先建清单**：从原始稿提取全部人名、机构名、专名、数字及语义异常项，逐项记录证据和状态，再开始核对；普通连接词可抽样，但必须说明抽样方法与实际覆盖率。
 8. **分开交付原始稿与修订稿**：修订只写入新文件，同时交付修订记录和未决项。报告必须准确说明“哪些已核对、哪些未核对”，不得把专名数字核对夸大为全文校对。
 
@@ -36,7 +38,7 @@ agent_created: true
 {
   "version": 1,
   "video": {"id": "", "title": "", "uploader": "", "duration_s": 0, "url": "", "platform": ""},
-  "source": "innertube-manual | innertube-automatic | yt-dlp-manual | yt-dlp-automatic | asr",
+  "source": "innertube-manual | innertube-automatic | yt-dlp-manual | yt-dlp-automatic | asr（normalize 未传 --source 时为 unknown）",
   "review_status": "unreviewed",
   "language": "",
   "segments": [{"start": 0.0, "end": 2.5, "text": "..."}]
@@ -55,6 +57,8 @@ python scripts/video_subtitle.py probe "BV1KwNvzqECx"
 # 2. 提取字幕，输出 .segments.json、.txt、.srt、.md
 python scripts/video_subtitle.py fetch "视频URL" "输出目录"
 python scripts/video_subtitle.py fetch "视频URL" "输出目录" --lang zh-CN
+# --no-innertube：跳过 YouTube Innertube 直连，直接走 yt-dlp（排查 Innertube 异常时用）
+python scripts/video_subtitle.py fetch "视频URL" "输出目录" --no-innertube
 
 # 3. 明确无字幕时仅下载音轨，返回可供转写工具使用的绝对路径
 python scripts/video_subtitle.py audio "视频URL" "输出目录"
@@ -62,14 +66,14 @@ python scripts/video_subtitle.py audio "视频URL" "输出目录"
 # 4. 将 AudioTranscribe 文本、Whisper JSON、SRT、VTT、JSON3、TTML 统一导出
 python scripts/video_subtitle.py normalize "转写结果.txt" "输出目录" --source asr --platform bilibili --lang zh --url "原始视频URL" --video-id "BV号" --uploader "UP主"
 python scripts/video_subtitle.py normalize "whisper.json" "输出目录" --source asr --platform youtube --lang en --url "原始视频URL"
+# --duration 覆盖视频总时长（秒）；不传时取最后一段的 end 作为 duration_s
+# --source 不传时默认 unknown，MD 里会显示为“未知”，务必显式传 asr
 
-# 从统一 JSON 重新生成三种交付格式；原始 segments 不会被重切结果覆盖
+# 从统一 JSON 重新生成四种交付文件（.segments.json、.txt、.srt、.md）；原始 segments 不会被重切结果覆盖
 python scripts/video_subtitle.py export "文稿.segments.json" "输出目录"
 ```
 
-`fetch`、`normalize` 和 `export` 的结果包含 `srt_quality`：原始片段数、SRT 条数、最长时长、最大字数、超限条数、文本完整性与时间轴类型。`needs_review: true` 时必须继续重切、重新对齐或说明残留问题，不能静默交付。NaN、Infinity、负起点及 `end <= start` 会返回 `invalid_timeline`，不会伪造终点。同名输出通过原子独占占用自动使用 `-2`、`-3` 等后缀，禁止覆盖上一版原始稿。
-
-Windows 上把脚本返回的绝对音频路径直接交给 AudioTranscribe；不要把 Git Bash 的 `/tmp` 路径当成 Windows 真实路径。使用本地 Whisper 时优先输出 JSON，再用 `normalize` 导入；不要把无时间轴的纯文本伪造成 SRT。
+参数、`srt_quality` 字段、退出码、`review_status` 说明与平台路径提示见 `references/api.md`（调用前按需加载，以实现为准）。这里只强调三条最容易错的：`--source` 不传会是 `unknown`；判成败看 `ok` 字段而非退出码；导出文件里的 `review_status` 恒为 `unreviewed`，不能当校对证明。
 
 ## ASR 兜底
 
@@ -78,6 +82,9 @@ Windows 上把脚本返回的绝对音频路径直接交给 AudioTranscribe；�
 3. AudioTranscribe 文本格式为 `[起点,终点,说话人] 文本`，保存为 UTF-8 文本后执行 `normalize --source asr`。
 4. Whisper JSON 需含 `segments` 数组，每段含 `start/end/text`；直接执行 `normalize --source asr`。
 5. 原始 ASR 稿必须标注“ASR 机器转写，未逐句校对”，提醒核对专有名词、人名、数字和口音较重部分。
+6. **数字是 ASR 最脆弱的一环，且有固定套路**：`一百二 → 100%2`、`1w → 1万`、`10w+ → 10万加`、`1,200人 → 1200人`、`ATS → atis`。遇到这类畸形串不要反复重听音轨（模型先验没变，重听多半得到同样的错字），直接去查烧录字幕或板书图示，一次定案。
+7. **段边界是丢字高发区**：ASR 常在句中被切段（如“那活人感是要让。”结尾、“HR觉得…”开头），跨段拼接处最容易丢字、错序或重复。核实清单要优先打这些位置，不要只按分钟均匀采样。
+8. 单段过长（一段跨 1–2 分钟）是正常现象，不要为排版好看去改动原始段切分；可读性由 SRT 重切解决，原始 JSON 保持原样。
 
 ## 核实、证据与修订
 
@@ -99,14 +106,59 @@ Windows 上把脚本返回的绝对音频路径直接交给 AudioTranscribe；�
 - 视频自带硬字幕也可能是自动生成的，只能作为旁证；两个自动来源一致不等于正确。
 - 画面硬字幕、手写笔记、算术校验和领域词表可帮助定位错误，但结论要写明具体依据。
 - 两个来源一致但语义不通时，标为“待人工听辨”，不得默认正确。
+- **两个机器来源一致也不等于正确；冲突且语义不通就停手交人工听辨。** 2026-12-15 实操中烧录字幕三处都不可信：「带领」被写成「代理」、「教」被写成「叫」、还有整句把「得跟领导去申请资源等」精简掉了。这说明自动硬字幕不仅会写错字，还会**丢内容**；遇到 ASR 与烧录字幕冲突时，不要用“多数决”或“字幕看起来更规范”来定案，一律标 `待人工听辨` 并给出可跳转的时间点。
 - 抽样应优先打在专名、数字、低置信度和语义异常处，不用“每 N 秒一帧”替代风险导向核实。
+
+### 烧录字幕取证法（无字幕轨时的首选核实手段）
+
+口播类推文视频常在画面底部压了烧录字幕，即使平台接口拿不到任何字幕轨。做法是**只取可疑时间窗的局部画面，只裁字幕条，拼成一张图一次读完**，既守住“不下载完整视频”的边界，又把多模态调用从几十次压到几次。
+
+```bash
+# 1) 局部画面：一次 20–50 秒，只抓可疑点，不要整段下载
+yt-dlp --no-warnings -f "bv*[height<=1080]" \
+  --download-sections "*3:15-3:55" --force-keyframes-at-cuts \
+  -o "seg1.%(ext)s" "视频URL"
+
+# 2) 裁字幕条 + 按 2 秒抽帧 + 拼图（2 列 × 9 行 = 约 36 秒覆盖）
+ffmpeg -y -v error -i seg1.mp4 \
+  -vf "fps=1/2,crop=iw:ih*0.14:0:ih*0.85,scale=720:-1,tile=2x9" \
+  -frames:v 1 sub1.jpg
+```
+
+推荐用封装脚本一次完成“切片 → 读实际尺寸 → 裁条抽帧 → 拼图 → 校验产物”：
+
+```bash
+python scripts/subtitle_tiles.py <视频URL或BV号> <输出目录> \
+  --window "0:00-0:48" --band "0.81:0.13" --fps "1/2" --tile "2x12" \
+  --name sub01 [--keep-clip] [--format png]
+```
+
+- `--window` 是局部时间窗；`--band "Y:H"` 是字幕带纵向起点与高度（比例），等价于 `crop=iw:ih*H:0:ih*Y`；`--fps` 抽帧间隔、`--tile` 拼图行列、`--name` 输出文件名前缀。
+- 脚本内部用 yt-dlp `--download-sections` + `--force-keyframes-at-cuts` 只下载局部片段，再用 ffprobe 打印实际宽高后裁条拼图；默认删除临时 mp4，`--keep-clip` 保留。
+- 输出文件不存在或为空时以**非零退出码显式报错**，不静默失败；结果以 JSON 打到 stdout，风格与 `scripts/video_subtitle.py` 一致（含 `ok` 字段），便于和其他步骤的输出统一判读。
+
+- **字幕带纵向位置必须先看整帧定位，不能直接套默认值。** `crop=iw:ih*0.14:0:ih*0.85` 只是通用起点：2026-12-15 实操中字幕实际在画面 **82%–94%**，默认比例会把底部章节条/进度条一起裁进来，污染逐格识读。做法是先抓一帧整帧图看清字幕上下沿，再定 `--band`。
+- **裁剪坐标必须以 ffprobe 读到的实际尺寸为准。** 未登录 B站最高只有 852×480，禁止照搬 1080p 的像素坐标或比例假设：`ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 seg1.mp4`。
+- **画面角标上的数字可能是倒计时，不是时间码。** 直接当时间码用会让拼图格子与真实时间整体错位。第一次读图就确认角标语义，并用**一句可锚定的台词**反推偏移量（认出该帧字幕文字 → 对照 SRT 时间 → 得出差值），确认换算关系后再读其余格子。
+- **ffmpeg 有两种静默失败，必须主动校验产物：**
+  - mjpeg 输出报 `Non full-range YUV is non-standard` 且不出图时，改用 PNG 输出（`--format png`）即可解决。
+  - `-ss` 超出片段末尾时 ffmpeg **不报错也不产出文件**，所以每次抽帧后都要确认拼图文件存在且非空；`subtitle_tiles.py` 已把这一步做成非零退出码，手写 ffmpeg 时需自行 `ls -l` 校验。
+- `fps=1/2` 对应字幕停留 2–4 秒的口播节奏；切换快时改 `fps=1/1`。抽帧只能覆盖、不能逐句，报告里必须写明“每 2 秒抽 1 帧，非逐句”。
+- `tile=2xN` 竖长图便于逐行识读，**单图控制在 12–14 格以内**，格数过多字会糊。
+- `--force-keyframes-at-cuts` 保证切片起点可解码，不加常出现首帧黑屏或时间错位。
+- 读图提问要写成“逐格逐字抄录、保留数字与标点、无字幕写「无」、不要润色”，否则返回的是概述而不是证据。
+- **先建完整核实清单，再一次性批量取完所有可疑窗口**，比边听边改快得多：清单定稿后把全部可疑时间点合并成若干宽窗口逐个跑 `subtitle_tiles.py`，读完一批拼图再统一写修订，避免“发现一处、抓一处、再发现一处”的来回切换。
+
+判断“有没有烧录字幕”这类结构性问题时，可以整片按 `fps=1/4` 拼 3x3 全画面图看一遍；但**不要用全画面拼图做逐字核实**，480p 下小字必糊。
 
 ### 修订规则
 
-- 原始 `.segments.json`、TXT、MD 不覆写；修订稿使用单独文件名，如 `*.reviewed.md`。
+- 原始 `.segments.json`、TXT、MD 不覆写；修订稿使用单独文件名，如 `*.reviewed.md`。`normalize` 没有独立的前缀参数，文件名由 `--title` 派生，所以修订稿固定写法是 `--title "原标题（修订稿）"`，一次得到 `（修订稿）-BVxxx.srt/.md/.txt/.segments.json` 整套，比事后手工改名可靠。
 - 同步交付 `changes.md`，每处修改记录：`时间码｜原文｜改文｜证据｜状态`。
 - 没有证据的候选写法只能行内标注为 `〔疑：原文｜候选：xxx〕`，不得直接落入修订正文。
 - 只完成专名数字核对时，标注“专名数字 N/N 已核对，其余未逐句校对”，不能标为“全文已校对”。
+- **写法差异不计为纠错**：UP 主常用规避/软化写法（`抖X`、`小某书`、`很想鼠`、`1w`、`10w+`）。若只是符号化改写，统一采用字幕写法并在 `changes.md` 备注“写法对齐”；若语义发生冲突（如“很想死”vs“很想鼠”），标 `待人工听辨`，不得择一改掉、也不得默认字幕正确。
+- 删口头语（“呃”“就是”“那个”）不是修订，是改写；原始 ASR 稿保留，修订稿也不代替用户做口语润色，除非用户明确要求出“整理稿”。
 
 ## 输出与验收
 
@@ -116,13 +168,20 @@ Windows 上把脚本返回的绝对音频路径直接交给 AudioTranscribe；�
 - [ ] 明确区分人工字幕、自动字幕和 ASR，不统称为“官方字幕”。
 - [ ] ASR/自动字幕的校对状态与实际核实覆盖范围一致，没有夸大。
 - [ ] 原始稿未被修订覆盖，所有实际修改都能在 `changes.md` 中找到。
-- [ ] SRT 目标约 2–5 秒/条、约 40 字以内；若有超限，已继续处理或明确列为未决项。
+- [ ] SRT 上限检查（`over_duration` / `over_characters`）已做；若有超限，已继续重切或明确列为未决项。上限规则见「标准流程」第 6 步，此处不重复。
+- [ ] **校对状态不靠文件元数据表达**：`normalize` 固定写 `review_status = "unreviewed"`，`export` 沿用输入 JSON 的值，因此修订稿导出后仍是 `unreviewed`；实际核实范围必须写在 `verification.md` / `changes.md` 并在报告中明示，不得用 MD 的“校对状态”行充当校对证明。
 - [ ] SRT 没有文本遗漏、重复或时间重叠；段内估算时间已说明并抽查关键点。
 - [ ] 专名数字报告 N/N 核对结果；普通正文只报告实际覆盖范围。
 - [ ] 未决项逐项列出时间码、疑点和所需人工动作，不藏在正文里。
 - [ ] TXT 是无时间轴正文，SRT 是可读性视图，MD 含元信息和原始逐段时间戳，`.segments.json` 是后续加工的原始数据源。
 - [ ] B站分 P 默认处理链接指向的当前 P；需要其他 P 时使用对应 `?p=N` 链接。
 - [ ] 长视频先报告时长，再按用户要求处理全集或指定区间；不得因时长擅自改下完整视频。
+- [ ] 用烧录字幕做证据时，已声明它可能是自动生成、只作旁证，并写明取样窗口与抽帧间隔。
+- [ ] 局部片段 `seg*.mp4` 已清理；`frames/` 下的拼图保留，作为可追溯的取证留痕。（用 `subtitle_tiles.py` 时默认已删除临时 mp4，带了 `--keep-clip` 才需要手动清理。）
+- [ ] 字幕与语音的写法差异已记为“写法对齐”，没有混进纠错条目充数。
+- [ ] **覆盖率双表述**：抽帧/窗口覆盖率与逐句校对覆盖率在首轮报告就同时给出具体数字，并明确二者不是一回事，避免被误读为“已校对”。
+- [ ] **人工听辨闭环已交代清楚**：每个待听辨项都给出带 `?t=秒数` 的可点击跳转链接、明确写“听什么”（听哪个字/哪个词/是否整句），并请用户回填结论（本次格式：`5b=带领，22=有，19b=教`）；结论写回 `verification.md` / `changes.md`。
+- [ ] **用户确认 ASR 原文正确时不改字幕正文**，只更新记录（状态改为“已确认”、证据写“人工听辨”），`changes.md` 中标注“无文本改动”，不得为了“看起来有产出”而顺手改写。
 
 ## 边界与故障
 
@@ -132,3 +191,10 @@ Windows 上把脚本返回的绝对音频路径直接交给 AudioTranscribe；�
 - 不绕过大会员、付费、私密、地区或 DRM 限制，不换账号重试。
 - Innertube 是非公开稳定接口，失败时保留 warning 并回退 yt-dlp；两者都失败时如实报告。
 - ASR 稿件默认是未校对文本，不作为逐字准确的原文引用；部分核实后也只能声明实际覆盖范围。
+- **片段可能被静默丢弃，必须交叉核对条数。** 详见 `references/api.md`。交付前用 `srt_quality` 核对 `source_segments`、`srt_segments`、`text_preserved`；对不上就回到原始转写结果排查，不要直接交付。
+- 裁字幕条的分辨率与 ffmpeg 静默失败（mjpeg / `-ss` 越界）见「烧录字幕取证法」的权威条目，此处不重复；两者共同的原则是**命令“成功”不等于有产物，产物必须校验存在且非空**。
+- 局部下载失败或切片首帧黑屏，多半是缺 `--force-keyframes-at-cuts`，或该时间点落在片头广告/分 P 交界；换时间窗重试一次即可，不反复重试。
+
+## 踩坑案例（按需加载）
+
+历史踩坑案例见 `references/cases.md`，开始核实时加载。该文件只保留可复用的决策教训（字幕带定位、倒计时角标、批量取证、机器来源冲突停手、人工听辨闭环等），不含一次性任务数字。
